@@ -1,5 +1,5 @@
 
-const CACHE_NAME = 'alwakeel-v3';
+const CACHE_NAME = 'alwakeel-v4';
 
 self.addEventListener('install', event => {
   self.skipWaiting();
