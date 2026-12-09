@@ -109,6 +109,7 @@ footer{text-align:center;color:#9aa3b2;font-size:11px;padding:20px}
   <div id="supplierList"></div>
 
   <div class="actions no-print">
+   <button class="btn gold" id="customersBtn">＋ حسابات العملاء الآجل</button>
    <button class="btn light" id="backupBtn">⬇ نسخة احتياطية</button>
    <button class="btn light" id="reportBtn">📊 تقرير إجمالي الديون</button>
   </div>
@@ -144,6 +145,47 @@ footer{text-align:center;color:#9aa3b2;font-size:11px;padding:20px}
   <div class="panel" id="history"></div>
  </div>
  
+
+<div id="customerModule" class="hidden">
+ <button class="back no-print" id="customerBackBtn">→ رجوع لحسابات التجار</button>
+ <div id="customerHome">
+  <div class="total">
+   <div class="muted">إجمالي المبالغ المستحقة على العملاء</div>
+   <div class="total-num" id="customerGrandTotal">0 جنيه</div>
+   <div class="muted" id="customerCount">0 عميل</div>
+  </div>
+  <div class="actions no-print">
+   <button class="btn gold" id="addCustomerBtn">＋ إضافة عميل</button>
+   <button class="btn light" id="customerReportBtn">📊 تقرير العملاء</button>
+  </div>
+  <input class="search no-print" id="customerSearch" placeholder="ابحث باسم العميل...">
+  <div id="customerList"></div>
+  <div class="notice">هذا القسم مخصص للمديونيات والتحصيلات اليدوية للعملاء فقط، ولا ينشئ فواتير مبيعات.</div>
+ </div>
+ <div id="customerDetail" class="hidden">
+  <button class="back no-print" id="customerListBackBtn">→ رجوع للعملاء</button>
+  <div class="panel">
+   <div class="muted">حساب العميل</div>
+   <div class="row" style="align-items:center">
+    <h2 id="customerDetailName" style="flex:1"></h2>
+    <button class="small-btn light no-print" id="renameCustomerBtn">تعديل الاسم ✏️</button>
+    <button class="small-btn red no-print" id="deleteCustomerBtn">حذف العميل 🗑️</button>
+   </div>
+   <div class="muted">الرصيد المستحق على العميل</div>
+   <div class="balance" id="customerDetailBalance">0 جنيه</div>
+   <div class="row no-print">
+    <button class="btn green" id="customerAddDebtBtn">＋ إضافة مديونية</button>
+    <button class="btn red" id="customerCollectBtn">− تسجيل تحصيل</button>
+   </div>
+  </div>
+  <div class="section-head">
+   <h2>سجل الحركات</h2>
+   <button class="btn light no-print" id="printCustomerBtn" style="padding:8px 12px;min-height:36px">طباعة</button>
+  </div>
+  <div class="panel" id="customerHistory"></div>
+ </div>
+</div>
+
 <div class="panel no-print">
   <h2>فواتير المشتريات</h2>
   <button class="btn gold full" id="newInvoiceBtn">＋ إنشاء فاتورة مشتريات</button>
@@ -186,6 +228,7 @@ const SUPABASE_KEY="sb_publishable_QdC_IBCQkmtYt4dSp52XpA_L2XVwaw-";
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 
 let currentUser=null,suppliers=[],activeSupplier=null,sortHigh=true;
+let customers=[],activeCustomer=null;
 const $=id=>document.getElementById(id);
 const money=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2})+' جنيه';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -198,6 +241,7 @@ function showApp(on){
  $('appView').classList.toggle('hidden',!on);
  $('homeView').classList.remove('hidden');
  $('detailView').classList.add('hidden');
+ $('customerModule').classList.add('hidden');
 }
 async function authAction(){
  const email=$('email').value.trim(),password=$('password').value;
@@ -387,7 +431,11 @@ async function correctTransaction(id){
 async function backup(){
  try{
   const ts=await getTransactions();
-  const payload={app:'الوكيل',exported_at:new Date().toISOString(),suppliers,transactions:ts};
+  const {data:customerRows,error:customerError}=await db.from('customers').select('*');
+  if(customerError)throw customerError;
+  const {data:customerTransactions,error:customerTransactionsError}=await db.from('customer_transactions').select('*');
+  if(customerTransactionsError)throw customerTransactionsError;
+  const payload={app:'الوكيل',exported_at:new Date().toISOString(),suppliers,transactions:ts,customers:customerRows||[],customer_transactions:customerTransactions||[]};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
@@ -416,6 +464,164 @@ async function debtReport(){
   w.document.write('<html><head><title>تقرير الديون</title></head><body>'+ $('reportPrint').innerHTML+'</body></html>');
   w.document.close();w.focus();setTimeout(()=>w.print(),500);
  }catch(e){toast(e.message||'تعذر إنشاء التقرير')}
+}
+
+
+async function loadCustomers(){
+ const {data,error}=await db.from('customers').select('id,name,balance,created_at');
+ if(error)throw error;
+ customers=data||[];
+ renderCustomerHome();
+}
+function openCustomerModule(){
+ $('homeView').classList.add('hidden');
+ $('detailView').classList.add('hidden');
+ $('customerModule').classList.remove('hidden');
+ $('customerHome').classList.remove('hidden');
+ $('customerDetail').classList.add('hidden');
+ loadCustomers().catch(e=>toast(e.message||'تعذر تحميل العملاء'));
+}
+function renderCustomerHome(){
+ const total=customers.reduce((sum,x)=>sum+Number(x.balance||0),0);
+ $('customerGrandTotal').textContent=money(total);
+ $('customerCount').textContent=customers.length+' عميل';
+ const q=$('customerSearch').value.trim().toLowerCase();
+ const list=customers.filter(x=>x.name.toLowerCase().includes(q))
+  .sort((a,b)=>Number(b.balance)-Number(a.balance));
+ $('customerList').innerHTML=list.length?list.map(x=>
+  '<button class="supplier" data-customer-open="'+x.id+'"><span><strong>'+esc(x.name)+'</strong><small>اضغط لعرض كشف الحساب</small></span><span class="amount">'+money(x.balance)+'</span></button>'
+ ).join(''):'<div class="empty">لا يوجد عملاء بعد. اضغط إضافة عميل للبدء.</div>';
+ $('customerList').querySelectorAll('[data-customer-open]').forEach(b=>b.onclick=()=>openCustomer(b.dataset.customerOpen));
+}
+async function addCustomer(){
+ const name=prompt('اكتب اسم العميل:');
+ if(!name||!name.trim())return;
+ try{
+  const {error}=await db.from('customers').insert({owner_id:currentUser.id,name:name.trim(),balance:0});
+  if(error)throw error;
+  await loadCustomers();toast('تم إضافة العميل');
+ }catch(e){toast(e.message||'تعذر إضافة العميل')}
+}
+async function openCustomer(id){
+ activeCustomer=customers.find(x=>x.id===id);
+ if(!activeCustomer)return;
+ $('customerHome').classList.add('hidden');
+ $('customerDetail').classList.remove('hidden');
+ await renderCustomerDetails();
+}
+async function renderCustomerDetails(){
+ $('customerDetailName').textContent=activeCustomer.name;
+ $('customerDetailBalance').textContent=money(activeCustomer.balance);
+ $('customerHistory').innerHTML='<div class="muted">جاري تحميل الحركات...</div>';
+ try{
+  const {data,error}=await db.from('customer_transactions')
+   .select('id,customer_id,type,amount,note,created_at,entry_kind,related_transaction_id,correction_reason,corrected_at,corrected_by_transaction_id')
+   .eq('customer_id',activeCustomer.id).order('created_at',{ascending:false});
+  if(error)throw error;
+  const rows=data||[];
+  $('customerHistory').innerHTML=rows.length?rows.map(x=>{
+   const canCorrect=x.entry_kind==='normal'&&!x.corrected_at;
+   const kind=x.entry_kind==='reversal'?' (عكس حركة)':x.entry_kind==='correction'?' (تصحيح)':'';
+   return '<div class="history-item"><div style="flex:1"><b>'+esc(x.note||(x.type==='add'?'إضافة مديونية':'تحصيل'))+kind+'</b><small>'+new Date(x.created_at).toLocaleString('ar-EG')+'</small>'+
+    (x.corrected_at?'<small>تم تصحيح هذه الحركة</small>':'')+
+    (x.correction_reason?'<small>سبب التصحيح: '+esc(x.correction_reason)+'</small>':'')+
+    (canCorrect?'<button class="small-btn light no-print" data-customer-correct="'+x.id+'" style="margin-top:7px">تصحيح الحركة</button>':'')+
+    '</div><div class="'+(x.type==='add'?'plus':'minus')+'">'+(x.type==='add'?'+':'−')+' '+money(x.amount)+'</div></div>';
+  }).join(''):'<div class="empty">لا توجد حركات مسجلة حتى الآن.</div>';
+  $('customerHistory').querySelectorAll('[data-customer-correct]').forEach(b=>b.onclick=()=>correctCustomerTransaction(b.dataset.customerCorrect));
+ }catch(e){$('customerHistory').textContent=e.message||'تعذر تحميل الحركات'}
+}
+async function customerTransaction(type){
+ const promptText=type==='add'?'اكتب مبلغ المديونية المراد إضافته بالجنيه:':'اكتب مبلغ التحصيل بالجنيه:';
+ const amountText=prompt(promptText);
+ if(amountText===null)return;
+ const amount=Number(amountText);
+ if(!Number.isFinite(amount)||amount<=0){toast('اكتب مبلغاً صحيحاً أكبر من صفر');return}
+ const note=prompt('ملاحظة (اختياري):')||'';
+ try{
+  const {data,error}=await db.rpc('record_customer_transaction',{
+   p_customer_id:activeCustomer.id,p_type:type,p_amount:amount,p_note:note
+  });
+  if(error)throw error;
+  await loadCustomers();
+  activeCustomer=customers.find(x=>x.id===activeCustomer.id);
+  await renderCustomerDetails();
+  toast('تم تسجيل الحركة. الرصيد الجديد: '+money(data));
+ }catch(e){
+  toast(e.message?.includes('exceeds current balance')?'لا يمكن تسجيل تحصيل أكبر من رصيد العميل':(e.message||'تعذر تسجيل الحركة'));
+ }
+}
+async function correctCustomerTransaction(id){
+ const type=prompt('نوع الحركة الصحيحة:\nاكتب add لإضافة مديونية أو subtract للتحصيل');
+ if(type===null)return;
+ if(!['add','subtract'].includes(type.trim())){toast('اكتب add أو subtract بشكل صحيح');return}
+ const amountText=prompt('اكتب المبلغ الصحيح:');
+ if(amountText===null)return;
+ const amount=Number(amountText);
+ if(!Number.isFinite(amount)||amount<=0){toast('المبلغ غير صحيح');return}
+ const note=prompt('ملاحظة الحركة الجديدة (اختياري):')||'';
+ const reason=prompt('اكتب سبب تصحيح الحركة:');
+ if(!reason||!reason.trim()){toast('يجب كتابة سبب التصحيح');return}
+ if(!confirm('سيتم الاحتفاظ بالحركة القديمة وإضافة حركة عكس وحركة صحيحة جديدة. هل تريد المتابعة؟'))return;
+ try{
+  const {data,error}=await db.rpc('correct_customer_transaction',{
+   p_transaction_id:id,p_new_type:type.trim(),p_new_amount:amount,p_new_note:note,p_reason:reason.trim()
+  });
+  if(error)throw error;
+  await loadCustomers();
+  activeCustomer=customers.find(x=>x.id===activeCustomer.id);
+  await renderCustomerDetails();
+  toast('تم تصحيح الحركة بنجاح. الرصيد الجديد: '+money(data.new_balance));
+ }catch(e){toast(e.message||'تعذر تصحيح الحركة')}
+}
+async function renameCustomer(){
+ const name=prompt('اكتب الاسم الجديد للعميل:',activeCustomer.name);
+ if(!name||!name.trim())return;
+ try{
+  const {error}=await db.from('customers').update({name:name.trim()}).eq('id',activeCustomer.id);
+  if(error)throw error;
+  await loadCustomers();
+  activeCustomer=customers.find(x=>x.id===activeCustomer.id);
+  $('customerDetailName').textContent=activeCustomer.name;
+  toast('تم تعديل اسم العميل');
+ }catch(e){toast(e.message||'تعذر تعديل الاسم')}
+}
+async function deleteCustomer(){
+ if(!activeCustomer)return;
+ const name=activeCustomer.name;
+ if(!confirm('سيتم حذف العميل '+name+' وجميع حركاته المالية نهائياً. هل أنت متأكد؟'))return;
+ if(!confirm('تأكيد أخير لحذف '+name+' نهائياً؟'))return;
+ try{
+  const {error}=await db.rpc('delete_customer',{p_customer_id:activeCustomer.id});
+  if(error)throw error;
+  activeCustomer=null;
+  await loadCustomers();
+  $('customerDetail').classList.add('hidden');
+  $('customerHome').classList.remove('hidden');
+  toast('تم حذف العميل وجميع حركاته');
+ }catch(e){toast(e.message||'تعذر حذف العميل')}
+}
+async function customerReport(){
+ try{
+  const sorted=[...customers].sort((a,b)=>Number(b.balance)-Number(a.balance));
+  const total=sorted.reduce((sum,x)=>sum+Number(x.balance||0),0);
+  const html='<div dir="rtl" style="font-family:Arial;padding:25px;color:#172033"><h2 style="text-align:center">الوكيل</h2><h3 style="text-align:center">تقرير مديونيات العملاء</h3><p>تاريخ التقرير: '+new Date().toLocaleString('ar-EG')+'</p><h2>إجمالي المبالغ المستحقة: '+money(total)+'</h2><table style="width:100%;border-collapse:collapse" border="1" cellpadding="9"><thead><tr><th>م</th><th>اسم العميل</th><th>الرصيد المستحق</th></tr></thead><tbody>'+sorted.map((x,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(x.name)+'</td><td>'+money(x.balance)+'</td></tr>').join('')+'</tbody></table></div>';
+  const w=window.open('','_blank');
+  if(!w){toast('اسمح بفتح النوافذ المنبثقة للطباعة');return}
+  w.document.write('<html><head><title>تقرير العملاء</title></head><body>'+html+'</body></html>');
+  w.document.close();w.focus();setTimeout(()=>w.print(),300);
+ }catch(e){toast(e.message||'تعذر إنشاء التقرير')}
+}
+async function printCustomerAccount(){
+ const w=window.open('','_blank');
+ if(!w){toast('اسمح بفتح النوافذ المنبثقة للطباعة');return}
+ try{
+  const {data,error}=await db.from('customer_transactions').select('type,amount,note,created_at,entry_kind,correction_reason').eq('customer_id',activeCustomer.id).order('created_at',{ascending:false});
+  if(error)throw error;
+  const rows=(data||[]).map(x=>'<tr><td>'+new Date(x.created_at).toLocaleString('ar-EG')+'</td><td>'+esc(x.note|| (x.type==='add'?'إضافة مديونية':'تحصيل'))+'</td><td>'+(x.type==='add'?'مديونية':'تحصيل')+'</td><td>'+money(x.amount)+'</td></tr>').join('');
+  w.document.write('<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف حساب عميل</title></head><body style="font-family:Arial;padding:24px"><h2>كشف حساب العميل: '+esc(activeCustomer.name)+'</h2><h3>الرصيد الحالي: '+money(activeCustomer.balance)+'</h3><table border="1" cellpadding="8" style="border-collapse:collapse;width:100%"><tr><th>التاريخ</th><th>البيان</th><th>النوع</th><th>المبلغ</th></tr>'+rows+'</table></body></html>');
+  w.document.close();w.focus();setTimeout(()=>w.print(),300);
+ }catch(e){w.close();toast(e.message||'تعذر طباعة كشف الحساب')}
 }
 
 let invoiceItems = [];
@@ -703,6 +909,19 @@ async function printPurchaseInvoice(id){
   toast(e.message||'تعذر فتح الفاتورة');
  }
 }
+
+
+$('customersBtn').onclick=openCustomerModule;
+$('customerBackBtn').onclick=()=>{ $('customerModule').classList.add('hidden'); $('homeView').classList.remove('hidden'); };
+$('addCustomerBtn').onclick=addCustomer;
+$('customerSearch').oninput=renderCustomerHome;
+$('customerListBackBtn').onclick=()=>{ $('customerDetail').classList.add('hidden'); $('customerHome').classList.remove('hidden'); activeCustomer=null; };
+$('customerAddDebtBtn').onclick=()=>customerTransaction('add');
+$('customerCollectBtn').onclick=()=>customerTransaction('subtract');
+$('renameCustomerBtn').onclick=renameCustomer;
+$('deleteCustomerBtn').onclick=deleteCustomer;
+$('customerReportBtn').onclick=customerReport;
+$('printCustomerBtn').onclick=printCustomerAccount;
 
 $('loginBtn').onclick=authAction;
 $('logoutBtn').onclick=async()=>{await db.auth.signOut();currentUser=null;showApp(false);toast('تم تسجيل الخروج')};
