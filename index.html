@@ -186,7 +186,7 @@ footer{text-align:center;color:#9aa3b2;font-size:11px;padding:20px}
  </div>
 </div>
 
-<div class="panel no-print">
+<div class="panel no-print" id="purchaseInvoicePanel">
   <h2>فواتير المشتريات</h2>
   <button class="btn gold full" id="newInvoiceBtn">＋ إنشاء فاتورة مشتريات</button>
   <div id="invoiceHistory" style="margin-top:12px"></div>
@@ -242,6 +242,7 @@ function showApp(on){
  $('homeView').classList.remove('hidden');
  $('detailView').classList.add('hidden');
  $('customerModule').classList.add('hidden');
+ $('purchaseInvoicePanel').classList.remove('hidden');
 }
 async function authAction(){
  const email=$('email').value.trim(),password=$('password').value;
@@ -477,6 +478,7 @@ function openCustomerModule(){
  $('homeView').classList.add('hidden');
  $('detailView').classList.add('hidden');
  $('customerModule').classList.remove('hidden');
+ $('purchaseInvoicePanel').classList.add('hidden');
  $('customerHome').classList.remove('hidden');
  $('customerDetail').classList.add('hidden');
  loadCustomers().catch(e=>toast(e.message||'تعذر تحميل العملاء'));
@@ -912,7 +914,7 @@ async function printPurchaseInvoice(id){
 
 
 $('customersBtn').onclick=openCustomerModule;
-$('customerBackBtn').onclick=()=>{ $('customerModule').classList.add('hidden'); $('homeView').classList.remove('hidden'); };
+$('customerBackBtn').onclick=()=>{ $('customerModule').classList.add('hidden'); $('purchaseInvoicePanel').classList.remove('hidden'); $('homeView').classList.remove('hidden'); };
 $('addCustomerBtn').onclick=addCustomer;
 $('customerSearch').oninput=renderCustomerHome;
 $('customerListBackBtn').onclick=()=>{ $('customerDetail').classList.add('hidden'); $('customerHome').classList.remove('hidden'); activeCustomer=null; };
